@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Substack Saver</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600&family=Source+Serif+4:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{
+  --paper:#eef1f5; --card:#ffffff; --ink:#101828; --mute:#5b6577; --line:#d5dbe5;
+  --accent:#2340e8; --accent-ink:#ffffff; --ok:#0f7a4d; --bad:#b42318; --warn:#9a5b00;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --paper:#0f1420; --card:#171d2b; --ink:#e8ecf4; --mute:#97a1b5; --line:#283046;
+    --accent:#7b91ff; --accent-ink:#0b1030; --ok:#4cc38a; --bad:#ff8a80; --warn:#f0b35a; }
+}
+*{box-sizing:border-box}
+html{background:var(--paper)}
+body{margin:0;font:15px/1.5 "Public Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);overflow-x:hidden}
+#app{position:relative;z-index:1;background:var(--paper);min-height:100vh;padding:28px 16px 60px}
+.wrap{max-width:860px;margin:0 auto}
+h1{font:700 34px/1.1 "Source Serif 4",Georgia,serif;margin:0 0 6px;letter-spacing:-.01em}
+.lede{color:var(--mute);margin:0 0 22px;max-width:60ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.card h2{font:600 15px/1.3 "Public Sans",sans-serif;margin:0 0 10px}
+textarea,input[type=text],select{width:100%;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+textarea{min-height:84px;resize:vertical}
+textarea:focus,input:focus,select:focus,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.hint{color:var(--mute);font-size:13px;margin:6px 0 0}
+button{font:inherit;font-weight:500;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 14px;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:620px){.row2{grid-template-columns:1fr}}
+label.f{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}
+details{margin-top:12px;font-size:14px}
+summary{cursor:pointer;color:var(--accent);font-weight:500}
+pre.code{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;font:12.5px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.bar input[type=text]{flex:1;min-width:140px}
+.count{color:var(--mute);font-size:13px}
+#list{max-height:480px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.item{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.item .t{font-weight:500}
+.item .m{color:var(--mute);font-size:12.5px}
+.item .st{font-size:12.5px;color:var(--mute);text-align:right;max-width:210px}
+.item .st.done{color:var(--ok)} .item .st.err{color:var(--bad)} .item .st.run{color:var(--accent)}
+.item .st a{color:var(--accent);font-weight:500}
+.badge{color:var(--warn);font-weight:500}
+.prog{height:6px;background:var(--line);border-radius:4px;overflow:hidden;margin:12px 0 6px}
+.prog>div{height:100%;width:0;background:var(--accent);transition:width .25s}
+#msg{font-size:13.5px;color:var(--mute);min-height:20px}
+#msg.err{color:var(--bad)}
+.empty{padding:22px;text-align:center;color:var(--mute)}
+
+/* hidden render stage (off-screen) */
+#stage{position:absolute;left:-10000px;top:0;width:794px;pointer-events:none}
+.doc{font:15px/1.62 Georgia,"Times New Roman","Noto Serif",serif;color:#1a1a1a;background:#fff}
+.page{width:794px;height:1123px;padding:56px;overflow:hidden;position:relative}
+.page.auto{height:auto}
+.doc .blk{padding-bottom:14px}
+.doc .blk>*{margin-top:0;margin-bottom:0}
+.doc h1{font-size:30px;line-height:1.2;font-weight:700}
+.doc h2{font-size:23px;line-height:1.3;padding-top:8px}
+.doc h3{font-size:19px;line-height:1.3;padding-top:6px}
+.doc h4,.doc h5,.doc h6{font-size:16px}
+.doc .sub{font-size:18px;color:#4a4a4a}
+.doc .by{font:13px/1.5 "Public Sans",Arial,sans-serif;color:#666}
+.doc .by a{color:#666}
+.doc .note{font:13px/1.4 "Public Sans",Arial,sans-serif;color:#8a5200;background:#fff4e0;padding:8px 10px;border-radius:6px}
+.doc a{color:#1741c9}
+.doc img{display:block;margin:0 auto;max-width:100%}
+.doc figure{margin:0}
+.doc figcaption,.doc .image-caption{font:12.5px/1.4 "Public Sans",Arial,sans-serif;color:#666;text-align:center;padding-top:6px}
+.doc a.image-link{display:block}
+.doc blockquote{border-left:3px solid #bbb;padding-left:14px;color:#444;margin-left:0}
+.doc pre,.doc code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.doc pre{background:#f4f4f4;padding:10px;white-space:pre-wrap;word-break:break-word;border-radius:6px}
+.doc ul,.doc ol{padding-left:1.4em}
+.doc table{width:100%;border-collapse:collapse;font-size:13.5px}
+.doc td,.doc th{border:1px solid #ccc;padding:5px 7px;vertical-align:top}
+.doc hr{border:0;border-top:1px solid #ccc}
+.doc .vid a{display:block;text-decoration:none;color:#fff;background:#1c2233;border-radius:8px;overflow:hidden}
+.doc .vid img{margin:0 auto}
+.doc .vid .lab{font:600 14px/1.3 "Public Sans",Arial,sans-serif;padding:10px 12px}
+.doc .missing{font:13px "Public Sans",Arial,sans-serif;color:#999;border:1px dashed #ccc;padding:14px;text-align:center}
+</style>
+</head>
+<body>
+<div id="stage" class="doc"></div>
+
+<div id="app"><div class="wrap">
+  <h1>Substack Saver</h1>
+  <p class="lede">Turn Substack articles into PDFs with their photos, then download everything in one go. Video embeds become a thumbnail with a clickable link.</p>
+
+  <div class="card">
+    <h2>Which articles?</h2>
+    <textarea id="urls" placeholder="One per line. A publication (name.substack.com or a custom domain) loads every article. An article link (…/p/title) loads just that one."></textarea>
+    <p class="hint">You can mix both kinds. Typing just <b>name</b> is read as name.substack.com.</p>
+    <div style="margin-top:10px"><button class="primary" id="loadBtn">Load articles</button></div>
+    <div id="loadMsg" class="hint"></div>
+  </div>
+
+  <div class="card">
+    <h2>Options</h2>
+    <div class="row2">
+      <div><label class="f" for="outMode">Download as</label>
+        <select id="outMode"><option value="zip">ZIP with one PDF per article</option><option value="combined">One combined PDF</option></select></div>
+      <div><label class="f" for="quality">PDF quality</label>
+        <select id="quality"><option value="1">Small file</option><option value="1.5" selected>Standard</option><option value="2">High</option></select></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="saveImgs"> Also save the original photos as separate files (in the ZIP)</label>
+    <div class="row2" style="margin-top:12px">
+      <div><label class="f" for="proxyMode">Connection</label>
+        <select id="proxyMode"><option value="auto" selected>Automatic (try public proxies)</option><option value="direct">Direct only</option><option value="custom">My own proxy</option></select></div>
+      <div><label class="f" for="proxyCustom">My proxy address</label>
+        <input type="text" id="proxyCustom" placeholder="https://my-worker.workers.dev/?url={url}"></div>
+    </div>
+    <details><summary>Why a proxy, and how to set up your own</summary>
+      <p>Browsers block pages from reading Substack directly, so the app relays requests through a public proxy. Those can be slow or rate-limited. For reliable bulk downloads, create a free Cloudflare Worker with this code and paste its address above with <code>?url={url}</code> on the end:</p>
+<pre class="code">export default {
+  async fetch(req) {
+    const u = new URL(req.url).searchParams.get("url");
+    if (!u) return new Response("Add ?url=", {status: 400});
+    const r = await fetch(u, {headers: {"user-agent": "Mozilla/5.0"}});
+    const h = new Headers(r.headers);
+    h.set("access-control-allow-origin", "*");
+    return new Response(r.body, {status: r.status, headers: h});
+  }
+}</pre>
+      <p class="hint">Keep the worker address private. It relays any address it is given.</p>
+    </details>
+  </div>
+
+  <div class="card" id="listCard" hidden>
+    <h2>Articles</h2>
+    <div class="bar">
+      <input type="text" id="filter" placeholder="Filter by title">
+      <button id="selAll">Select shown</button>
+      <button id="selNone">Clear</button>
+      <span class="count" id="count"></span>
+    </div>
+    <div id="list"></div>
+    <div class="prog"><div id="progFill"></div></div>
+    <div id="msg"></div>
+    <div class="bar" style="margin:10px 0 0">
+      <button class="primary" id="goBtn">Download selected</button>
+      <button id="stopBtn" disabled>Stop</button>
+    </div>
+  </div>
+</div></div>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const W = 794, PAD = 56, CW = W - PAD*2, PAGE_H = 1123, CH = PAGE_H - PAD*2, MAX_IMG_H = 860;
+
+let items = [], running = false, cancel = false;
+const pref = {json: 0, blob: 0};
+
+if (!window.jspdf || !window.html2canvas || !window.JSZip) {
+  $('#loadMsg').textContent = 'Could not load the PDF libraries. Check your internet connection and reload.';
+  $('#loadMsg').style.color = 'var(--bad)';
+}
+
+/* ---------- networking ---------- */
+const PROXIES = [
+  u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+  u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
+  u => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u)
+];
+function attempts() {
+  const mode = $('#proxyMode').value, custom = $('#proxyCustom').value.trim();
+  if (mode === 'custom' && custom) return [u => custom.includes('{url}') ? custom.replace('{url}', encodeURIComponent(u)) : custom + encodeURIComponent(u)];
+  if (mode === 'direct') return [u => u];
+  return [u => u, ...PROXIES];
+}
+async function fetchWith(url, kind, ms = 30000) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, {signal: ctl.signal, credentials: 'omit'});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    if (kind === 'json') return JSON.parse(await res.text());
+    const b = await res.blob();
+    if (!b.type.startsWith('image/')) throw new Error('not an image');
+    return b;
+  } finally { clearTimeout(t); }
+}
+async function pfetch(url, kind) {
+  const list = attempts();
+  const order = list.map((_, i) => i);
+  const p = pref[kind] < list.length ? pref[kind] : 0;
+  order.splice(order.indexOf(p), 1); order.unshift(p);
+  let last;
+  for (const i of order) {
+    try { const r = await fetchWith(list[i](url), kind); pref[kind] = i; return r; }
+    catch (e) { last = e; }
+  }
+  throw new Error('Could not fetch (' + (last?.message || 'blocked') + '). Try another connection option.');
+}
+['proxyMode', 'proxyCustom'].forEach(id => $('#' + id).addEventListener('change', () => { pref.json = pref.blob = 0; }));
+const toDataURL = b => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+async function pool(arr, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({length: Math.min(n, arr.length)}, async () => { while (i < arr.length) { const k = i++; await fn(arr[k], k); } }));
+}
+
+/* ---------- loading the article list ---------- */
+function parseInput(s) {
+  let t = s.trim();
+  if (!/^https?:\/\//i.test(t)) t = t.includes('.') ? 'https://' + t : `https://${t.replace(/^@/, '')}.substack.com`;
+  let u; try { u = new URL(t); } catch { return null; }
+  let m = u.pathname.match(/^\/pub\/([^/]+)\/p\/([^/?#]+)/);
+  if (m) return {origin: `https://${m[1]}.substack.com`, slug: m[2]};
+  m = u.pathname.match(/\/p\/([^/?#]+)/);
+  if (m) return {origin: u.origin, slug: m[1]};
+  m = u.pathname.match(/^\/pub\/([^/]+)\/?$/);
+  if (m) return {origin: `https://${m[1]}.substack.com`};
+  return {origin: u.origin};
+}
+const dateOf = d => { const x = new Date(d); return isNaN(x) ? '' : x.toISOString().slice(0, 10); };
+
+async function loadAll() {
+  const lines = $('#urls').value.split(/\n+/).map(s => s.trim()).filter(Boolean);
+  const msg = $('#loadMsg'); msg.style.color = '';
+  if (!lines.length) { msg.textContent = 'Paste at least one link first.'; return; }
+  $('#loadBtn').disabled = true; items = [];
+  const seen = new Set();
+  const add = it => { const k = it.origin + '|' + it.slug; if (!seen.has(k)) { seen.add(k); items.push({selected: true, state: '', ...it}); } };
+  try {
+    for (const line of lines) {
+      const p = parseInput(line);
+      if (!p) { msg.textContent = `"${line}" doesn't look like a link.`; continue; }
+      if (p.slug) {
+        msg.textContent = 'Reading ' + p.slug + '…';
+        const post = await pfetch(`${p.origin}/api/v1/posts/${encodeURIComponent(p.slug)}`, 'json');
+        add({origin: p.origin, slug: p.slug, title: post.title, subtitle: post.subtitle, date: post.post_date, audience: post.audience, type: post.type, post});
+      } else {
+        let offset = 0, got = 0;
+        for (;;) {
+          msg.textContent = `Reading ${new URL(p.origin).hostname}… ${got} articles found`;
+          const arr = await pfetch(`${p.origin}/api/v1/archive?sort=new&search=&offset=${offset}&limit=50`, 'json');
+          if (!Array.isArray(arr) || !arr.length) break;
+          arr.forEach(a => add({origin: p.origin, slug: a.slug, title: a.title, subtitle: a.subtitle, date: a.post_date, audience: a.audience, type: a.type}));
+          got += arr.length; offset += arr.length;
+          if (got > 5000) break;
+        }
+      }
+    }
+    msg.textContent = items.length ? `Found ${items.length} article${items.length === 1 ? '' : 's'}.` : 'No articles found. Check the link, or try another connection option.';
+    if (!items.length) msg.style.color = 'var(--bad)';
+  } catch (e) {
+    msg.textContent = e.message; msg.style.color = 'var(--bad)';
+  }
+  $('#loadBtn').disabled = false;
+  renderList();
+}
+
+function renderList() {
+  $('#listCard').hidden = !items.length;
+  const list = $('#list'); list.innerHTML = '';
+  items.forEach((it, i) => {
+    const row = document.createElement('div'); row.className = 'item'; it.row = row;
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = it.selected; cb.setAttribute('aria-label', 'Select ' + it.title);
+    cb.onchange = () => { it.selected = cb.checked; updateCount(); };
+    it.cb = cb;
+    const info = document.createElement('div');
+    const paid = it.audience && it.audience !== 'everyone';
+    info.innerHTML = `<div class="t">${esc(it.title || it.slug)}</div><div class="m">${esc(dateOf(it.date))}${it.type && it.type !== 'newsletter' ? ' · ' + esc(it.type) : ''}${paid ? ' · <span class="badge">paid</span>' : ''}</div>`;
+    const st = document.createElement('div'); st.className = 'st'; it.st = st;
+    row.append(cb, info, st); list.appendChild(row);
+  });
+  updateCount();
+}
+function updateCount() { $('#count').textContent = items.filter(i => i.selected).length + ' of ' + items.length + ' selected'; }
+function shownItems() {
+  const q = $('#filter').value.trim().toLowerCase();
+  return items.filter(i => !q || (i.title || '').toLowerCase().includes(q));
+}
+$('#filter').addEventListener('input', () => {
+  const q = $('#filter').value.trim().toLowerCase();
+  items.forEach(i => { i.row.style.display = (!q || (i.title || '').toLowerCase().includes(q)) ? '' : 'none'; });
+});
+$('#selAll').onclick = () => { shownItems().forEach(i => { i.selected = true; i.cb.checked = true; }); updateCount(); };
+$('#selNone').onclick = () => { items.forEach(i => { i.selected = false; i.cb.checked = false; }); updateCount(); };
+$('#loadBtn').onclick = loadAll;
+
+function setStatus(it, text, cls = 'run', html = false) {
+  it.st.className = 'st ' + cls;
+  if (html) it.st.innerHTML = text; else it.st.textContent = text;
+}
+
+/* ---------- building one article ---------- */
+async function renderArticle(item, ctx) {
+  const chk = () => { if (cancel) throw new Error('cancelled'); };
+  setStatus(item, 'Fetching…');
+  const post = item.post || await pfetch(`${item.origin}/api/v1/posts/${encodeURIComponent(item.slug)}`, 'json');
+  item.post = post; chk();
+  const url = post.canonical_url || `${item.origin}/p/${item.slug}`;
+  const html = post.body_html || '';
+  const doc = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
+  const root = doc.body;
+  const mk = (tag, cls, inner) => { const e = doc.createElement(tag); if (cls) e.className = cls; if (inner != null) e.innerHTML = inner; return e; };
+  const vidBox = (href, label, thumb) => mk('div', 'vid', `<a href="${esc(href)}">${thumb ? `<img src="${esc(thumb)}">` : ''}<div class="lab">▶ ${esc(label)}</div></a>`);
+
+  // video embeds -> thumbnail + link
+  root.querySelectorAll('.youtube-wrap, [data-component-name="Youtube2ToDOM"]').forEach(el => {
+    let id; try { id = JSON.parse(el.getAttribute('data-attrs') || '{}').videoId; } catch {}
+    if (!id) { const f = el.querySelector('iframe'); const m = f && (f.getAttribute('src') || '').match(/embed\/([\w-]{6,})/); id = m && m[1]; }
+    if (id) el.replaceWith(vidBox('https://www.youtube.com/watch?v=' + id, 'Watch on YouTube', `https://img.youtube.com/vi/${id}/hqdefault.jpg`));
+  });
+  root.querySelectorAll('.native-video-embed, [data-component-name="VideoPlaceholder"]').forEach(el =>
+    el.replaceWith(vidBox(url, 'Video: watch on Substack', null)));
+  root.querySelectorAll('iframe[src]').forEach(f => {
+    const src = f.getAttribute('src'); let host = ''; try { host = new URL(src, item.origin).hostname; } catch {}
+    f.replaceWith(vidBox(new URL(src, item.origin).href, 'Embedded content' + (host ? ' (' + host + ')' : ''), null));
+  });
+  root.querySelectorAll('script,style,iframe,button,svg,form,input,.subscription-widget-wrap,.subscription-widget-wrap-editor,.button-wrapper,.captioned-button-wrap,.share-button,.image-link-expand,.post-ufi,.poll-embed').forEach(e => e.remove());
+  root.querySelectorAll('picture').forEach(p => { const im = p.querySelector('img'); im ? p.replaceWith(im) : p.remove(); });
+  root.querySelectorAll('a[href]').forEach(a => { try { a.setAttribute('href', new URL(a.getAttribute('href'), item.origin).href); } catch {} });
+
+  // header
+  const head = [];
+  const cover = post.cover_image;
+  if (cover) {
+    const m = cover.match(/([0-9a-f-]{36}_\d+x\d+\.\w+)/i);
+    if (!(m && html.includes(m[1]))) { const f = mk('div'); const im = doc.createElement('img'); im.setAttribute('src', cover); f.appendChild(im); head.push(f); }
+  }
+  const by = (post.publishedBylines || []).map(b => b.name).filter(Boolean).join(', ');
+  head.push(mk('h1', '', esc(post.title || item.title || item.slug)));
+  if (post.subtitle) head.push(mk('p', 'sub', esc(post.subtitle)));
+  head.push(mk('p', 'by', `${esc(by)}${by ? ' · ' : ''}${esc(dateOf(post.post_date))}<br><a href="${esc(url)}">${esc(url)}</a>`));
+  if (post.audience && post.audience !== 'everyone') head.push(mk('p', 'note', 'This is a paid post. Only the part visible without a subscription could be saved.'));
+  head.push(mk('hr'));
+  const wrap = mk('div');
+  head.forEach(n => wrap.appendChild(n));
+  [...root.childNodes].forEach(n => wrap.appendChild(n));
+
+  // images -> data URLs
+  const imgs = [...wrap.querySelectorAll('img')];
+  const cache = new Map(); let done = 0;
+  await pool(imgs, 4, async im => {
+    chk();
+    let src = im.getAttribute('src') || im.getAttribute('data-src') || '';
+    ['srcset', 'sizes', 'loading', 'width', 'height', 'style', 'class'].forEach(a => im.removeAttribute(a));
+    try {
+      if (!src) throw 0;
+      if (!src.startsWith('data:')) {
+        if (src.startsWith('//')) src = 'https:' + src; else if (src.startsWith('/')) src = item.origin + src;
+        let b = cache.get(src);
+        if (!b) { b = await pfetch(src, 'blob'); cache.set(src, b); const ext = (b.type.split('/')[1] || 'img').replace('jpeg', 'jpg').replace('svg+xml', 'svg'); ctx.images.push({name: `photo-${String(ctx.images.length + 1).padStart(2, '0')}.${ext}`, blob: b}); }
+        im.setAttribute('src', await toDataURL(b));
+      }
+    } catch {
+      const s = mk('div', 'missing', 'Image could not be downloaded'); im.replaceWith(s);
+    }
+    setStatus(item, `Photos ${++done}/${imgs.length}`);
+  });
+  chk();
+
+  // layout: one block per top-level element
+  const stage = $('#stage'); stage.innerHTML = '';
+  const art = document.createElement('div'); art.className = 'doc'; art.style.width = CW + 'px'; stage.appendChild(art);
+  const blocks = [];
+  [...wrap.childNodes].forEach(n => {
+    let el = n;
+    if (n.nodeType === 3) { if (!n.textContent.trim()) return; el = document.createElement('p'); el.textContent = n.textContent; }
+    else if (n.nodeType !== 1) return;
+    else if (!n.textContent.trim() && !n.querySelector('img,hr')) { if (n.tagName !== 'HR') return; }
+    const b = document.createElement('div'); b.className = 'blk';
+    b.appendChild(document.adoptNode(el)); art.appendChild(b); blocks.push(b);
+  });
+  const allImgs = [...art.querySelectorAll('img')];
+  await Promise.all(allImgs.map(i => i.decode ? i.decode().catch(() => {}) : null));
+  allImgs.forEach(i => {
+    const nw = i.naturalWidth, nh = i.naturalHeight; if (!nw || !nh) return;
+    let w = Math.min(CW, nw); if (w * nh / nw > MAX_IMG_H) w = MAX_IMG_H * nw / nh;
+    i.style.width = Math.round(w) + 'px'; i.style.height = 'auto';
+  });
+  const heights = blocks.map(b => b.offsetHeight);
+  art.remove();
+
+  // pack blocks into pages (headings stay with the text after them)
+  const pages = []; let cur = [], h = 0;
+  const flush = () => { if (cur.length) { pages.push({blocks: cur}); cur = []; h = 0; } };
+  blocks.forEach((b, i) => {
+    const bh = heights[i];
+    if (bh > CH) { flush(); pages.push({tall: b}); return; }
+    if (h + bh > CH) {
+      const carry = [];
+      while (cur.length > 1 && /^H[1-6]$/.test(cur[cur.length - 1].firstElementChild?.tagName || '')) carry.unshift(cur.pop());
+      flush(); cur = carry; h = carry.reduce((s, x) => s + heights[blocks.indexOf(x)], 0);
+    }
+    cur.push(b); h += bh;
+  });
+  flush();
+
+  const pdf = ctx.pdf, st = ctx.st, k = 210 / W;
+  const startPage = st.pages + 1;
+  let local = 0;
+  const addCanvas = (canvas, hmm, links) => {
+    if (st.pages > 0) pdf.addPage();
+    st.pages++; local++;
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, 210, hmm, undefined, 'FAST');
+    links.forEach(l => pdf.link(l.x, l.y, l.w, l.h, {url: l.url}));
+    pdf.setFontSize(8); pdf.setTextColor(140); pdf.text(String(local), 105, 291, {align: 'center'});
+  };
+  const shot = el => html2canvas(el, {scale: ctx.scale, backgroundColor: '#ffffff', logging: false, scrollX: 0, scrollY: 0, windowWidth: 1280});
+
+  for (let pi = 0; pi < pages.length; pi++) {
+    chk();
+    setStatus(item, `Page ${pi + 1}/${pages.length}`);
+    const pg = pages[pi];
+    const page = document.createElement('div'); page.className = 'page doc' + (pg.tall ? ' auto' : '');
+    stage.appendChild(page);
+    (pg.tall ? [pg.tall] : pg.blocks).forEach(b => page.appendChild(b));
+    const canvas = await shot(page);
+    if (pg.tall) {
+      const sliceH = Math.floor(canvas.width * 297 / 210);
+      for (let y = 0; y < canvas.height; y += sliceH) {
+        const hh = Math.min(sliceH, canvas.height - y);
+        const c = document.createElement('canvas'); c.width = canvas.width; c.height = hh;
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, hh); g.drawImage(canvas, 0, y, canvas.width, hh, 0, 0, canvas.width, hh);
+        addCanvas(c, hh * 210 / canvas.width, []);
+      }
+    } else {
+      const pr = page.getBoundingClientRect(), links = [];
+      page.querySelectorAll('a[href]').forEach(a => {
+        if (!/^https?:/.test(a.href)) return;
+        for (const r of a.getClientRects()) if (r.width > 2 && r.height > 2) links.push({x: (r.left - pr.left) * k, y: (r.top - pr.top) * k, w: r.width * k, h: r.height * k, url: a.href});
+      });
+      addCanvas(canvas, 297, links);
+    }
+    page.remove();
+    await sleep(0);
+  }
+  stage.innerHTML = '';
+  try { pdf.outline.add(null, post.title || item.slug, {pageNumber: startPage}); } catch {}
+  return post;
+}
+
+/* ---------- run everything ---------- */
+const fname = it => (dateOf(it.date || it.post?.post_date) + '-' + (it.slug || 'article')).replace(/[^\w.-]+/g, '-').replace(/^-/, '').slice(0, 90);
+function saveBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { a.remove(); URL.revokeObjectURL(a.href); }, 60000);
+}
+const newPdf = () => new window.jspdf.jsPDF({unit: 'mm', format: 'a4', compress: true});
+
+async function run() {
+  const sel = items.filter(i => i.selected);
+  const msg = $('#msg'); msg.className = '';
+  if (!sel.length) { msg.textContent = 'Select at least one article.'; msg.className = 'err'; return; }
+  running = true; cancel = false;
+  $('#goBtn').disabled = true; $('#stopBtn').disabled = false; $('#loadBtn').disabled = true;
+  const mode = $('#outMode').value, scale = +$('#quality').value, withImgs = $('#saveImgs').checked;
+  const combined = mode === 'combined' ? {pdf: newPdf(), st: {pages: 0}} : null;
+  const results = []; let failed = 0;
+  sel.forEach(i => setStatus(i, 'Waiting', ''));
+
+  for (let n = 0; n < sel.length; n++) {
+    const it = sel[n];
+    $('#progFill').style.width = (n / sel.length * 100) + '%';
+    msg.textContent = `Article ${n + 1} of ${sel.length}`;
+    const ctx = combined ? {...combined, scale, images: []} : {pdf: newPdf(), st: {pages: 0}, scale, images: []};
+    try {
+      await renderArticle(it, ctx);
+      const base = fname(it);
+      if (!combined) {
+        const blob = ctx.pdf.output('blob');
+        results.push({name: base + '.pdf', blob, base, images: ctx.images});
+        const url = URL.createObjectURL(blob);
+        setStatus(it, `Done · <a href="${url}" download="${esc(base)}.pdf">PDF</a>`, 'done', true);
+      } else {
+        results.push({base, images: ctx.images});
+        setStatus(it, 'Added', 'done');
+      }
+    } catch (e) {
+      if (cancel) { setStatus(it, 'Stopped', ''); break; }
+      failed++; setStatus(it, e.message || 'Failed', 'err');
+    }
+  }
+  $('#progFill').style.width = '100%';
+
+  if (results.length) {
+    msg.textContent = 'Packing your download…'; await sleep(30);
+    try {
+      const stamp = dateOf(Date.now());
+      const needZip = withImgs ? results.some(r => r.images.length) : (!combined && results.length > 1);
+      if (!needZip) {
+        saveBlob(combined ? combined.pdf.output('blob') : results[0].blob, combined ? `substack-articles-${stamp}.pdf` : results[0].name);
+      } else {
+        const zip = new JSZip();
+        if (combined) zip.file(`substack-articles-${stamp}.pdf`, combined.pdf.output('blob'));
+        results.forEach(r => {
+          if (!combined) zip.file(r.name, r.blob);
+          if (withImgs) r.images.forEach(im => zip.file(`photos/${r.base}/${im.name}`, im.blob));
+        });
+        saveBlob(await zip.generateAsync({type: 'blob', compression: 'STORE'}), `substack-articles-${stamp}.zip`);
+      }
+      msg.textContent = `Saved ${results.length} article${results.length === 1 ? '' : 's'}` + (failed ? `, ${failed} failed. Select the failed ones and run again.` : '.') + (cancel ? ' (stopped early)' : '');
+      if (failed) msg.className = 'err';
+    } catch (e) { msg.textContent = 'Could not build the download: ' + e.message; msg.className = 'err'; }
+  } else {
+    msg.textContent = cancel ? 'Stopped.' : 'Nothing was saved. See the errors next to each article.'; msg.className = cancel ? '' : 'err';
+  }
+  running = false; $('#goBtn').disabled = false; $('#stopBtn').disabled = true; $('#loadBtn').disabled = false;
+}
+$('#goBtn').onclick = run;
+$('#stopBtn').onclick = () => { cancel = true; $('#msg').textContent = 'Stopping after this step…'; };
+})();
+</script>
+</body>
+</html>
